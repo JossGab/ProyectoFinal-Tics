@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ticket #{{ "%06d"|format(pago.id_pago) }} · {{ gym_name }}</title>
+  <style>
+    body {
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: #f1f5f9;
+      margin: 0;
+      padding: 24px;
+      color: #0f172a;
+    }
+    .ticket-box {
+      max-width: 360px;
+      margin: 0 auto;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 22px;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
+    }
+    .ticket-logo {
+      width: 150px;
+      display: block;
+      margin: 0 auto 6px;
+    }
+    .center { text-align: center; }
+    .muted { color: #64748b; font-size: 12px; }
+    .divider { border-top: 1px dashed #cbd5e1; margin: 12px 0; }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+      margin-bottom: 6px;
+    }
+    .total-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 18px;
+      font-weight: 800;
+      margin-top: 8px;
+    }
+    .actions {
+      max-width: 360px;
+      margin: 14px auto 0;
+      display: flex;
+      gap: 8px;
+    }
+    .btn {
+      flex: 1;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: #00a8f3;
+      border-color: #00a8f3;
+      color: #fff;
+    }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .ticket-box { box-shadow: none; border: none; }
+      .actions { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ticket-box">
+    <img class="ticket-logo" src="{{ url_for('static', filename='img/logo_imperium.png') }}" alt="{{ gym_name }}" />
+    <div class="center muted">Imperium Fitness Center E.I.R.L. · RUC 20434840954</div>
+    <div class="center" style="font-weight:700;font-size:13px;margin-top:4px;">COMPROBANTE INTERNO DE PAGO</div>
+    <div class="center muted">Nro. {{ "%06d"|format(pago.id_pago) }}</div>
+
+    <div class="divider"></div>
+
+    <div class="row"><span>Fecha:</span><span>{{ pago.fecha_pago }}</span></div>
+    <div class="row"><span>Socio:</span><strong>{{ pago.nombres }} {{ pago.apellidos }}</strong></div>
+    <div class="row"><span>DNI:</span><span>{{ pago.dni }}</span></div>
+
+    <div class="divider"></div>
+
+    <div class="row"><span>Plan:</span><strong>{{ pago.nombre_plan }}</strong></div>
+    <div class="row"><span>Vigencia:</span><span>{{ pago.fecha_inicio }} al {{ pago.fecha_fin }}</span></div>
+    <div class="row"><span>Método:</span><strong>{{ pago.metodo_pago }}</strong></div>
+    {% if pago.numero_operacion %}
+    <div class="row"><span>Nro. Operación:</span><span>{{ pago.numero_operacion }}</span></div>
+    {% endif %}
+    <div class="row"><span>Atendido por:</span><span>{{ pago.cajero }}</span></div>
+
+    <div class="divider"></div>
+
+    <div class="total-row">
+      <span>TOTAL PAGADO</span>
+      <span>S/ {{ "%.2f"|format(pago.monto) }}</span>
+    </div>
+
+    <div class="divider"></div>
+    <div class="center muted">¡Gracias por entrenar en Imperium Fitness!</div>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn-primary" onclick="window.print()">Imprimir / Guardar PDF</button>
+    <button class="btn" onclick="window.close()">Cerrar</button>
+  </div>
+</body>
+</html>

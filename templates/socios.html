@@ -1,0 +1,434 @@
+{% extends "base.html" %}
+{% block title %}Socios y Suscripciones · {{ gym_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Socios y Suscripciones</h1>
+    <p class="page-subtitle">Gestiona fichas de socios, renovaciones, congelamiento temporal y cobros.</p>
+  </div>
+  <button class="btn btn-primary" onclick="openNuevoSocio()">+ Nuevo Socio</button>
+</div>
+
+<div class="card">
+  <form method="GET" action="{{ url_for('main.socios_page') }}" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+    <input
+      id="searchQuery"
+      type="text"
+      name="q"
+      value="{{ q }}"
+      placeholder="Buscar por DNI (máx. 8 dígitos), nombres o apellidos..."
+      style="max-width:360px;"
+      oninput="if(/^\d+$/.test(this.value)){this.value=this.value.slice(0,8);}"
+    />
+    <select name="vigencia" style="max-width:220px;">
+      <option value="">Todas las vigencias</option>
+      <option value="VIGENTE" {% if vigencia == 'VIGENTE' %}selected{% endif %}>VIGENTE</option>
+      <option value="POR_VENCER" {% if vigencia == 'POR_VENCER' %}selected{% endif %}>POR VENCER (≤ 7 días)</option>
+      <option value="VENCIDA" {% if vigencia == 'VENCIDA' %}selected{% endif %}>VENCIDA</option>
+      <option value="CONGELADA" {% if vigencia == 'CONGELADA' %}selected{% endif %}>CONGELADA</option>
+      <option value="SIN_PLAN" {% if vigencia == 'SIN_PLAN' %}selected{% endif %}>SIN PLAN</option>
+    </select>
+    <button type="submit" class="btn btn-secondary">Buscar</button>
+  </form>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>DNI</th>
+          <th>Socio</th>
+          <th>Teléfono</th>
+          <th>Último Plan</th>
+          <th>Vigencia</th>
+          <th>Vencimiento</th>
+          <th>Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in socios %}
+        <tr>
+          <td class="mono">{{ s.dni }}</td>
+          <td>
+            <strong>{{ s.nombres }} {{ s.apellidos }}</strong>
+          </td>
+          <td class="mono">{{ s.telefono or '-' }}</td>
+          <td>{{ s.nombre_plan or 'Sin plan' }}</td>
+          <td>
+            {% if s.estado_vigencia == 'VIGENTE' %}
+              {% if s.dias_restantes is not none and s.dias_restantes <= 5 %}
+                <span class="badge badge-warning">POR VENCER ({{ s.dias_restantes }}d)</span>
+              {% else %}
+                <span class="badge badge-success">VIGENTE ({{ s.dias_restantes }}d)</span>
+              {% endif %}
+            {% elif s.estado_vigencia == 'CONGELADA' %}
+              <span class="badge badge-info">CONGELADA</span>
+            {% elif s.estado_vigencia == 'VENCIDA' %}
+              <span class="badge badge-danger">VENCIDA</span>
+            {% else %}
+              <span class="badge badge-muted">SIN PLAN</span>
+            {% endif %}
+          </td>
+          <td class="mono">{{ s.fecha_fin or '-' }}</td>
+          <td style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" onclick="openRenewModal({{ s.id_socio }}, '{{ (s.nombres ~ ' ' ~ s.apellidos)|replace("'", "\\'") }}')">Renovar</button>
+            {% if s.id_suscripcion and s.estado_vigencia in ('VIGENTE', 'CONGELADA') %}
+            <button class="btn btn-outline btn-sm" onclick="toggleFreeze({{ s.id_suscripcion }})">
+              {{ 'Descongelar' if s.estado_vigencia == 'CONGELADA' else 'Congelar' }}
+            </button>
+            {% endif %}
+            <button class="btn btn-outline btn-sm" onclick="openHistorial({{ s.id_socio }})">Historial</button>
+            <button class="btn btn-secondary btn-sm" onclick="openEditSocio({{ s.id_socio }})">Editar</button>
+            {% if current_user.rol == 'ADMIN' %}
+            <button class="btn btn-danger btn-sm" onclick="deleteSocio({{ s.id_socio }}, '{{ (s.nombres ~ ' ' ~ s.apellidos)|replace("'", "\\'") }}')">Eliminar</button>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" style="color:var(--muted);">No se encontraron socios.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Modal Nuevo / Editar Socio -->
+<div class="modal-backdrop" id="socioModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="socioModalTitle">Nuevo Socio</h3>
+      <button class="btn btn-secondary btn-sm" onclick="closeModal('socioModal')">Cerrar</button>
+    </div>
+    <form id="socioForm">
+      <input type="hidden" id="sId" />
+      <div class="form-group">
+        <label>DNI (8 dígitos)</label>
+        <input
+          id="sDni"
+          type="text"
+          maxlength="8"
+          pattern="\d{8}"
+          inputmode="numeric"
+          placeholder="8 dígitos"
+          oninput="this.value=this.value.replace(/\D/g,'').slice(0,8)"
+          required
+        />
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Nombres</label>
+          <input id="sNombres" type="text" required />
+        </div>
+        <div class="form-group">
+          <label>Apellidos</label>
+          <input id="sApellidos" type="text" required />
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Teléfono / WhatsApp (9 dígitos)</label>
+          <input
+            id="sTelefono"
+            type="text"
+            maxlength="9"
+            pattern="\d{9}"
+            inputmode="numeric"
+            placeholder="987654321"
+            oninput="this.value=this.value.replace(/\D/g,'').slice(0,9)"
+          />
+        </div>
+        <div class="form-group">
+          <label>Correo (opcional)</label>
+          <input id="sCorreo" type="email" placeholder="socio@correo.com" />
+        </div>
+      </div>
+
+      <div id="altaPlanSection" style="border-top:1px solid var(--border);padding-top:12px;margin-top:8px;">
+        <div style="font-size:13px;font-weight:700;margin-bottom:8px;">Suscripción inicial (opcional al registrar)</div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Plan</label>
+            <select id="sPlanId">
+              <option value="">-- Solo registrar ficha --</option>
+              {% for p in planes %}
+              <option value="{{ p.id_plan }}">{{ p.nombre_plan }} (S/ {{ "%.2f"|format(p.precio) }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Método de pago</label>
+            <select id="sMetodo" onchange="toggleOp('sMetodo','sOpGroup')">
+              <option value="EFECTIVO">EFECTIVO</option>
+              <option value="YAPE">YAPE</option>
+              <option value="PLIN">PLIN</option>
+              <option value="TARJETA">TARJETA</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group" id="sOpGroup" style="display:none;">
+          <label>Nro. de Operación</label>
+          <input id="sOperacion" type="text" placeholder="Código Yape / Plin / POS" />
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-primary" style="width:100%;">Guardar Socio</button>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Renovar Suscripción -->
+<div class="modal-backdrop" id="renewModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Nueva Suscripción y Cobro</h3>
+      <button class="btn btn-secondary btn-sm" onclick="closeModal('renewModal')">Cerrar</button>
+    </div>
+    <form id="renewForm">
+      <input type="hidden" id="rSocioId" />
+      <p id="rSocioNombre" style="font-weight:700;margin-top:0;"></p>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Plan de Membresía</label>
+          <select id="rPlanId" onchange="syncPlanPrice()">
+            {% for p in planes %}
+            <option value="{{ p.id_plan }}" data-precio="{{ '%.2f'|format(p.precio) }}">{{ p.nombre_plan }} — {{ p.duracion_dias }} días</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Fecha de inicio</label>
+          <input id="rFechaInicio" type="date" value="{{ hoy }}" required />
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Método de Pago</label>
+          <select id="rMetodo" onchange="toggleOp('rMetodo','rOpGroup')">
+            <option value="YAPE">YAPE</option>
+            <option value="PLIN">PLIN</option>
+            <option value="EFECTIVO">EFECTIVO</option>
+            <option value="TARJETA">TARJETA</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Monto a cobrar (S/)</label>
+          <input id="rMonto" type="number" step="0.01" min="1" required />
+        </div>
+      </div>
+      <div class="form-group" id="rOpGroup">
+        <label>Nro. de Operación (requerido para Yape/Plin/Tarjeta)</label>
+        <input id="rOperacion" type="text" placeholder="Ej. YAP-893012" />
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Confirmar Suscripción y Pago</button>
+    </form>
+  </div>
+</div>
+
+<!-- Modal Historial del Socio -->
+<div class="modal-backdrop" id="historialModal">
+  <div class="modal" style="max-width:760px;">
+    <div class="modal-header">
+      <h3 id="histTitle">Historial del Socio</h3>
+      <button class="btn btn-secondary btn-sm" onclick="closeModal('historialModal')">Cerrar</button>
+    </div>
+    <p id="histSub" style="margin-top:0;color:var(--muted);font-size:13px;"></p>
+
+    <h4 style="margin:14px 0 8px;font-size:14px;">Suscripciones</h4>
+    <div class="table-wrap" style="margin-bottom:14px;">
+      <table>
+        <thead>
+          <tr><th>Plan</th><th>Inicio</th><th>Fin</th><th>Estado</th></tr>
+        </thead>
+        <tbody id="histSubsBody"></tbody>
+      </table>
+    </div>
+
+    <h4 style="margin:14px 0 8px;font-size:14px;">Pagos realizados</h4>
+    <div class="table-wrap" style="margin-bottom:14px;">
+      <table>
+        <thead>
+          <tr><th>Fecha</th><th>Plan</th><th>Método</th><th>Nro. Op.</th><th>Monto</th><th>Ticket</th></tr>
+        </thead>
+        <tbody id="histPagosBody"></tbody>
+      </table>
+    </div>
+
+    <h4 style="margin:14px 0 8px;font-size:14px;">Últimas 20 Asistencias</h4>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Fecha / Hora</th><th>Estado</th><th>Observación</th></tr>
+        </thead>
+        <tbody id="histAsistBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function toggleOp(selectId, groupId) {
+  const m = document.getElementById(selectId).value;
+  document.getElementById(groupId).style.display = m === "EFECTIVO" ? "none" : "flex";
+}
+
+function openNuevoSocio() {
+  document.getElementById("socioModalTitle").textContent = "Registrar Nuevo Socio";
+  document.getElementById("sId").value = "";
+  document.getElementById("sDni").value = "";
+  document.getElementById("sNombres").value = "";
+  document.getElementById("sApellidos").value = "";
+  document.getElementById("sTelefono").value = "";
+  document.getElementById("sCorreo").value = "";
+  document.getElementById("sPlanId").value = "";
+  document.getElementById("altaPlanSection").style.display = "block";
+  openModal("socioModal");
+}
+
+async function openEditSocio(id) {
+  try {
+    const data = await apiJson(`/api/socios/${id}`);
+    const s = data.socio;
+    document.getElementById("socioModalTitle").textContent = "Editar Socio";
+    document.getElementById("sId").value = s.id_socio;
+    document.getElementById("sDni").value = s.dni;
+    document.getElementById("sNombres").value = s.nombres;
+    document.getElementById("sApellidos").value = s.apellidos;
+    document.getElementById("sTelefono").value = s.telefono || "";
+    document.getElementById("sCorreo").value = s.correo || "";
+    document.getElementById("altaPlanSection").style.display = "none";
+    openModal("socioModal");
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+document.getElementById("socioForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = document.getElementById("sId").value;
+  const payload = {
+    dni: document.getElementById("sDni").value,
+    nombres: document.getElementById("sNombres").value,
+    apellidos: document.getElementById("sApellidos").value,
+    telefono: document.getElementById("sTelefono").value,
+    correo: document.getElementById("sCorreo").value,
+    estado: "ACTIVO",
+  };
+  if (!id && document.getElementById("sPlanId").value) {
+    payload.id_plan = Number(document.getElementById("sPlanId").value);
+    payload.metodo_pago = document.getElementById("sMetodo").value;
+    payload.numero_operacion = document.getElementById("sOperacion").value;
+  }
+  try {
+    if (id) {
+      await apiJson(`/api/socios/${id}`, "PUT", payload);
+    } else {
+      await apiJson("/api/socios", "POST", payload);
+    }
+    window.location.reload();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+function syncPlanPrice() {
+  const sel = document.getElementById("rPlanId");
+  const opt = sel.options[sel.selectedIndex];
+  if (opt) document.getElementById("rMonto").value = opt.dataset.precio;
+}
+
+function openRenewModal(idSocio, nombre) {
+  document.getElementById("rSocioId").value = idSocio;
+  document.getElementById("rSocioNombre").textContent = "Socio: " + nombre;
+  document.getElementById("rOperacion").value = "";
+  syncPlanPrice();
+  toggleOp("rMetodo", "rOpGroup");
+  openModal("renewModal");
+}
+
+document.getElementById("renewForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await apiJson("/api/suscripciones", "POST", {
+      id_socio: Number(document.getElementById("rSocioId").value),
+      id_plan: Number(document.getElementById("rPlanId").value),
+      fecha_inicio: document.getElementById("rFechaInicio").value,
+      metodo_pago: document.getElementById("rMetodo").value,
+      monto: Number(document.getElementById("rMonto").value),
+      numero_operacion: document.getElementById("rOperacion").value,
+    });
+    window.location.reload();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+async function toggleFreeze(idSuscripcion) {
+  if (!confirm("¿Deseas cambiar el estado de congelamiento de esta suscripción?")) return;
+  try {
+    await apiJson(`/api/suscripciones/${idSuscripcion}/toggle-freeze`, "POST");
+    window.location.reload();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function deleteSocio(idSocio, nombre) {
+  if (!confirm(`¿Seguro que deseas ELIMINAR al socio "${nombre}"? Se borrarán también sus suscripciones, pagos y asistencias.`)) return;
+  try {
+    await apiJson(`/api/socios/${idSocio}`, "DELETE");
+    window.location.reload();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function openHistorial(idSocio) {
+  try {
+    const data = await apiJson(`/api/socios/${idSocio}`);
+    const s = data.socio;
+    document.getElementById("histTitle").textContent = `${s.nombres} ${s.apellidos}`;
+    document.getElementById("histSub").textContent = `DNI: ${s.dni} · Teléfono: ${s.telefono || 'No registrado'} · Estado: ${s.estado}`;
+
+    document.getElementById("histSubsBody").innerHTML = data.suscripciones.length
+      ? data.suscripciones.map(sub => `
+          <tr>
+            <td><strong>${sub.nombre_plan}</strong></td>
+            <td class="mono">${sub.fecha_inicio}</td>
+            <td class="mono">${sub.fecha_fin}</td>
+            <td><span class="badge ${sub.estado_vigencia === 'VIGENTE' ? 'badge-success' : (sub.estado_vigencia === 'CONGELADA' ? 'badge-info' : 'badge-danger')}">${sub.estado_vigencia}</span></td>
+          </tr>
+        `).join("")
+      : `<tr><td colspan="4" style="color:var(--muted);">Sin suscripciones registradas.</td></tr>`;
+
+    document.getElementById("histPagosBody").innerHTML = data.pagos.length
+      ? data.pagos.map(pg => `
+          <tr>
+            <td class="mono">${pg.fecha_pago}</td>
+            <td>${pg.nombre_plan}</td>
+            <td><span class="badge badge-muted">${pg.metodo_pago}</span></td>
+            <td class="mono">${pg.numero_operacion || '—'}</td>
+            <td class="mono"><strong>${formatSoles(pg.monto)}</strong></td>
+            <td><a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="/pagos/${pg.id_pago}/ticket">Ticket</a></td>
+          </tr>
+        `).join("")
+      : `<tr><td colspan="6" style="color:var(--muted);">Sin pagos registrados.</td></tr>`;
+
+    document.getElementById("histAsistBody").innerHTML = data.asistencias.length
+      ? data.asistencias.map(a => `
+          <tr>
+            <td class="mono">${a.fecha_hora_ingreso}</td>
+            <td>${a.acceso_permitido ? '<span class="badge badge-success">PERMITIDO</span>' : '<span class="badge badge-danger">DENEGADO</span>'}</td>
+            <td>${a.observacion || '-'}</td>
+          </tr>
+        `).join("")
+      : `<tr><td colspan="3" style="color:var(--muted);">Sin asistencias registradas.</td></tr>`;
+
+    openModal("historialModal");
+  } catch (err) {
+    alert(err.message);
+  }
+}
+</script>
+{% endblock %}

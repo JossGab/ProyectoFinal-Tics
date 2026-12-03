@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+{% block title %}Check-in DNI · {{ gym_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Control de Ingreso Rápido (Check-in DNI)</h1>
+    <p class="page-subtitle">Valida la vigencia de la membresía al instante y registra cada intento en la tabla de asistencias.</p>
+  </div>
+  <a href="{{ url_for('main.kiosco_page') }}" target="_blank" rel="noopener" class="btn btn-outline">Abrir Modo Quiosco (Puerta)</a>
+</div>
+
+<div class="card">
+  <form id="checkinForm" class="checkin-box">
+    <input
+      id="dniInput"
+      class="checkin-input mono"
+      type="text"
+      maxlength="8"
+      inputmode="numeric"
+      pattern="\d{8}"
+      placeholder="Ingresa DNI (8 dígitos)"
+      oninput="this.value=this.value.replace(/\D/g,'').slice(0,8)"
+      autofocus
+      required
+    />
+    <button type="submit" class="btn btn-primary" style="font-size:16px;padding:14px 26px;">
+      Validar Ingreso
+    </button>
+  </form>
+
+  <div id="checkinResult" class="checkin-result">
+    <h2 id="resTitle" class="checkin-status-title"></h2>
+    <p id="resBody" style="margin:4px 0 12px;font-size:15px;"></p>
+    <div id="resMeta" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;"></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>Últimos movimientos en puerta</span>
+    <span class="badge badge-muted" id="countBadge">{{ recientes|length }} registros recientes</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Fecha y hora</th>
+          <th>DNI</th>
+          <th>Socio</th>
+          <th>Estado</th>
+          <th>Observación</th>
+          <th>Validado por</th>
+        </tr>
+      </thead>
+      <tbody id="recentBody">
+        {% for r in recientes %}
+        <tr>
+          <td class="mono">{{ r.fecha_hora_ingreso }}</td>
+          <td class="mono">{{ r.dni }}</td>
+          <td><strong>{{ r.nombres }} {{ r.apellidos }}</strong></td>
+          <td>
+            {% if r.acceso_permitido %}
+              <span class="badge badge-success">PERMITIDO</span>
+            {% else %}
+              <span class="badge badge-danger">DENEGADO</span>
+            {% endif %}
+          </td>
+          <td>{{ r.observacion or '-' }}</td>
+          <td>{{ r.validado_por or 'Quiosco' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Modal Renovar rápido desde Check-in -->
+<div class="modal-backdrop" id="quickRenewModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Renovar / Cobrar Membresía</h3>
+      <button class="btn btn-secondary btn-sm" onclick="closeModal('quickRenewModal')">Cerrar</button>
+    </div>
+    <form id="quickRenewForm">
+      <input type="hidden" id="qrSocioId" />
+      <p id="qrSocioNombre" style="font-weight:700;margin-top:0;"></p>
+      <div class="form-group">
+        <label>Plan de Membresía</label>
+        <select id="qrPlanId" required>
+          {% for p in planes %}
+          <option value="{{ p.id_plan }}" data-precio="{{ p.precio }}">{{ p.nombre_plan }} — {{ p.duracion_dias }} días (S/ {{ "%.2f"|format(p.precio) }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Método de Pago</label>
+          <select id="qrMetodo" onchange="toggleQuickOp()">
+            <option value="YAPE">YAPE</option>
+            <option value="PLIN">PLIN</option>
+            <option value="EFECTIVO">EFECTIVO</option>
+            <option value="TARJETA">TARJETA</option>
+          </select>
+        </div>
+        <div class="form-group" id="qrOpGroup">
+          <label>Nro. de Operación</label>
+          <input id="qrOperacion" type="text" placeholder="Ej. YAP-123456" />
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Registrar Renovación y Cobro</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const form = document.getElementById("checkinForm");
+const dniInput = document.getElementById("dniInput");
+const resultBox = document.getElementById("checkinResult");
+
+function toggleQuickOp() {
+  const m = document.getElementById("qrMetodo").value;
+  document.getElementById("qrOpGroup").style.display = m === "EFECTIVO" ? "none" : "flex";
+}
+
+function openQuickRenew(idSocio, nombreCompleto) {
+  document.getElementById("qrSocioId").value = idSocio;
+  document.getElementById("qrSocioNombre").textContent = "Socio: " + nombreCompleto;
+  document.getElementById("qrOperacion").value = "";
+  toggleQuickOp();
+  openModal("quickRenewModal");
+}
+
+function renderRecentRows(rows) {
+  const tbody = document.getElementById("recentBody");
+  tbody.innerHTML = rows.map(r => `
+    <tr>
+      <td class="mono">${r.fecha_hora_ingreso}</td>
+      <td class="mono">${r.dni}</td>
+      <td><strong>${r.nombres} ${r.apellidos}</strong></td>
+      <td>${r.acceso_permitido ? '<span class="badge badge-success">PERMITIDO</span>' : '<span class="badge badge-danger">DENEGADO</span>'}</td>
+      <td>${r.observacion || '-'}</td>
+      <td>${r.validado_por || 'Quiosco'}</td>
+    </tr>
+  `).join("");
+  document.getElementById("countBadge").textContent = rows.length + " registros recientes";
+}
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const dni = dniInput.value.trim();
+  try {
+    const data = await apiJson("/api/checkin", "POST", { dni });
+    const res = data.resultado;
+    playAccessTone(res.acceso_permitido);
+    resultBox.className = "checkin-result show " + (res.acceso_permitido ? "allowed" : "denied");
+    const title = document.getElementById("resTitle");
+    const body = document.getElementById("resBody");
+    const meta = document.getElementById("resMeta");
+
+    if (res.acceso_permitido) {
+      title.textContent = "ACCESO PERMITIDO — " + res.nombre_completo;
+      body.textContent = `Plan: ${res.suscripcion.nombre_plan} · Vence el ${res.suscripcion.fecha_fin} (${res.dias_restantes} días restantes).`;
+      meta.innerHTML = res.alerta_por_vencer
+        ? `<span class="badge badge-warning">Por vencer pronto (${res.dias_restantes} días)</span>`
+        : `<span class="badge badge-success">Membresía al día</span>`;
+    } else {
+      title.textContent = "ACCESO DENEGADO" + (res.nombre_completo ? " — " + res.nombre_completo : "");
+      body.textContent = res.motivo;
+      meta.innerHTML = res.encontrado && res.socio
+        ? `<button type="button" class="btn btn-primary btn-sm" onclick="openQuickRenew(${res.socio.id_socio}, '${res.nombre_completo.replace(/'/g, "\\'")}')">Renovar / Cobrar ahora</button>`
+        : `<a href="{{ url_for('main.socios_page') }}" class="btn btn-outline btn-sm">Ir a registrar socio</a>`;
+    }
+    renderRecentRows(data.recientes);
+    dniInput.select();
+  } catch (err) {
+    resultBox.className = "checkin-result show denied";
+    document.getElementById("resTitle").textContent = "DATO INVÁLIDO";
+    document.getElementById("resBody").textContent = err.message;
+    document.getElementById("resMeta").innerHTML = "";
+  }
+});
+
+document.getElementById("quickRenewForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await apiJson("/api/suscripciones", "POST", {
+      id_socio: Number(document.getElementById("qrSocioId").value),
+      id_plan: Number(document.getElementById("qrPlanId").value),
+      metodo_pago: document.getElementById("qrMetodo").value,
+      numero_operacion: document.getElementById("qrOperacion").value,
+    });
+    closeModal("quickRenewModal");
+    form.dispatchEvent(new Event("submit"));
+  } catch (err) {
+    alert(err.message);
+  }
+});
+</script>
+{% endblock %}

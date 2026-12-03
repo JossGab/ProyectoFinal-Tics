@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Pagos · {{ gym_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Historial de Pagos y Caja</h1>
+    <p class="page-subtitle">Control financiero con verificación por método de pago (Yape, Plin, Efectivo, Tarjeta) y cajero.</p>
+  </div>
+  {% if current_user.rol == 'ADMIN' %}
+  <a class="btn btn-outline" href="/api/reportes/pagos.csv?desde={{ desde }}&hasta={{ hasta }}">Descargar CSV</a>
+  {% endif %}
+</div>
+
+<div class="card">
+  <form method="GET" action="{{ url_for('main.pagos_page') }}" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
+    <select name="metodo" style="max-width:180px;">
+      <option value="">Todos los métodos</option>
+      <option value="YAPE" {% if metodo == 'YAPE' %}selected{% endif %}>YAPE</option>
+      <option value="PLIN" {% if metodo == 'PLIN' %}selected{% endif %}>PLIN</option>
+      <option value="EFECTIVO" {% if metodo == 'EFECTIVO' %}selected{% endif %}>EFECTIVO</option>
+      <option value="TARJETA" {% if metodo == 'TARJETA' %}selected{% endif %}>TARJETA</option>
+    </select>
+    <input type="date" name="desde" value="{{ desde }}" style="max-width:170px;" />
+    <input type="date" name="hasta" value="{{ hasta }}" style="max-width:170px;" />
+    <button type="submit" class="btn btn-secondary">Filtrar</button>
+    <span style="margin-left:auto;font-weight:700;">Total filtrado: <span style="color:var(--primary-dark);">S/ {{ "%.2f"|format(total_filtrado) }}</span></span>
+  </form>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Fecha / Hora</th>
+          <th>DNI · Socio</th>
+          <th>Plan</th>
+          <th>Método</th>
+          <th>Nro. Operación</th>
+          <th>Monto (S/)</th>
+          <th>Cobrado por</th>
+          <th>Comprobante</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in pagos %}
+        <tr>
+          <td class="mono">{{ p.id_pago }}</td>
+          <td class="mono">{{ p.fecha_pago }}</td>
+          <td><span class="mono">{{ p.dni }}</span> · <strong>{{ p.nombres }} {{ p.apellidos }}</strong></td>
+          <td>{{ p.nombre_plan }}</td>
+          <td>
+            {% if p.metodo_pago == 'YAPE' %}<span class="badge badge-yape">YAPE</span>
+            {% elif p.metodo_pago == 'PLIN' %}<span class="badge badge-plin">PLIN</span>
+            {% elif p.metodo_pago == 'TARJETA' %}<span class="badge badge-info">TARJETA</span>
+            {% else %}<span class="badge badge-success">EFECTIVO</span>{% endif %}
+          </td>
+          <td class="mono">{{ p.numero_operacion or '—' }}</td>
+          <td class="mono"><strong>S/ {{ "%.2f"|format(p.monto) }}</strong></td>
+          <td>{{ p.cajero }}</td>
+          <td>
+            <a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href="{{ url_for('main.pago_ticket_page', id_pago=p.id_pago) }}">Ticket</a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" style="color:var(--muted);">No se encontraron pagos para los filtros seleccionados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

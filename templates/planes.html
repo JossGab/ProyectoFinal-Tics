@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}Planes de Membresía · {{ gym_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Catálogo de Planes de Membresía</h1>
+    <p class="page-subtitle">Precios en Soles (S/) y duraciones en días para cálculo automático de vencimientos.</p>
+  </div>
+  {% if current_user.rol == 'ADMIN' %}
+  <button class="btn btn-primary" onclick="openNuevoPlan()">+ Nuevo Plan</button>
+  {% endif %}
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Plan</th>
+          <th>Duración</th>
+          <th>Precio (S/)</th>
+          <th>Descripción</th>
+          <th>Estado</th>
+          {% if current_user.rol == 'ADMIN' %}<th>Acciones</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in planes %}
+        <tr>
+          <td><strong>{{ p.nombre_plan }}</strong></td>
+          <td class="mono">{{ p.duracion_dias }} días</td>
+          <td class="mono"><strong>S/ {{ "%.2f"|format(p.precio) }}</strong></td>
+          <td>{{ p.descripcion or '-' }}</td>
+          <td>
+            {% if p.activo %}<span class="badge badge-success">ACTIVO</span>
+            {% else %}<span class="badge badge-muted">INACTIVO</span>{% endif %}
+          </td>
+          {% if current_user.rol == 'ADMIN' %}
+          <td>
+            <button class="btn btn-secondary btn-sm"
+              onclick="openEditPlan({{ p.id_plan }}, '{{ p.nombre_plan|replace("'", "\\'") }}', {{ p.duracion_dias }}, {{ p.precio }}, '{{ (p.descripcion or '')|replace("'", "\\'") }}', {{ 1 if p.activo else 0 }})">
+              Editar
+            </button>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if current_user.rol == 'ADMIN' %}
+<div class="modal-backdrop" id="planModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="planModalTitle">Nuevo Plan</h3>
+      <button class="btn btn-secondary btn-sm" onclick="closeModal('planModal')">Cerrar</button>
+    </div>
+    <form id="planForm">
+      <input type="hidden" id="pId" />
+      <div class="form-group">
+        <label>Nombre del plan</label>
+        <input id="pNombre" type="text" required />
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Duración (días)</label>
+          <input id="pDuracion" type="number" min="1" required />
+        </div>
+        <div class="form-group">
+          <label>Precio (S/)</label>
+          <input id="pPrecio" type="number" step="0.01" min="0" required />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Descripción / beneficios</label>
+        <textarea id="pDesc" rows="2"></textarea>
+      </div>
+      <div class="form-group" id="pActivoGroup" style="display:none;">
+        <label>Estado</label>
+        <select id="pActivo">
+          <option value="1">ACTIVO</option>
+          <option value="0">INACTIVO</option>
+        </select>
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Guardar Plan</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if current_user.rol == 'ADMIN' %}
+<script>
+function openNuevoPlan() {
+  document.getElementById("planModalTitle").textContent = "Crear Plan de Membresía";
+  document.getElementById("pId").value = "";
+  document.getElementById("pNombre").value = "";
+  document.getElementById("pDuracion").value = 30;
+  document.getElementById("pPrecio").value = "";
+  document.getElementById("pDesc").value = "";
+  document.getElementById("pActivoGroup").style.display = "none";
+  openModal("planModal");
+}
+
+function openEditPlan(id, nombre, duracion, precio, desc, activo) {
+  document.getElementById("planModalTitle").textContent = "Editar Plan";
+  document.getElementById("pId").value = id;
+  document.getElementById("pNombre").value = nombre;
+  document.getElementById("pDuracion").value = duracion;
+  document.getElementById("pPrecio").value = precio;
+  document.getElementById("pDesc").value = desc;
+  document.getElementById("pActivo").value = String(activo);
+  document.getElementById("pActivoGroup").style.display = "flex";
+  openModal("planModal");
+}
+
+document.getElementById("planForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = document.getElementById("pId").value;
+  const payload = {
+    nombre_plan: document.getElementById("pNombre").value,
+    duracion_dias: Number(document.getElementById("pDuracion").value),
+    precio: Number(document.getElementById("pPrecio").value),
+    descripcion: document.getElementById("pDesc").value,
+    activo: document.getElementById("pActivo").value === "1",
+  };
+  try {
+    if (id) {
+      await apiJson(`/api/planes/${id}`, "PUT", payload);
+    } else {
+      await apiJson("/api/planes", "POST", payload);
+    }
+    window.location.reload();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+</script>
+{% endif %}
+{% endblock %}

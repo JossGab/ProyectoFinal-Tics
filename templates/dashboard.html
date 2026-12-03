@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+{% block title %}Dashboard y Reportes · {{ gym_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title" style="display:flex;align-items:center;gap:10px;">
+      <span>Dashboard Gerencial y Horas Punta</span>
+      <span class="badge badge-success" id="liveBadge" style="font-size:11px;">● En vivo (5s)</span>
+    </h1>
+    <p class="page-subtitle">Indicadores de ingresos en Soles (S/), vencimientos próximos y afluencia horaria del gimnasio.</p>
+  </div>
+  <form method="GET" action="{{ url_for('main.dashboard_page') }}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+    <input type="date" id="fDesde" name="desde" value="{{ metrics.rango.desde }}" style="width:auto;" />
+    <span style="color:var(--muted);">a</span>
+    <input type="date" id="fHasta" name="hasta" value="{{ metrics.rango.hasta }}" style="width:auto;" />
+    <button type="submit" class="btn btn-primary btn-sm">Filtrar</button>
+    {% if current_user.rol == 'ADMIN' %}
+    <a class="btn btn-outline btn-sm" href="/api/reportes/pagos.csv?desde={{ metrics.rango.desde }}&hasta={{ metrics.rango.hasta }}">Exportar CSV</a>
+    {% endif %}
+  </form>
+</div>
+
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-label">Ingresos del rango</div>
+    <div class="kpi-value" id="kpiIngresosRango" style="color:var(--primary-dark);">S/ {{ "%.2f"|format(metrics.kpis.ingresos_rango) }}</div>
+    <div class="kpi-meta" id="kpiIngresosMeta">Hoy: S/ {{ "%.2f"|format(metrics.kpis.ingresos_hoy) }} · Mes: S/ {{ "%.2f"|format(metrics.kpis.ingresos_mes) }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Socios activos / vigentes</div>
+    <div class="kpi-value" id="kpiVigentes">{{ metrics.kpis.suscripciones_vigentes }} <span style="font-size:15px;color:var(--muted);">/ {{ metrics.kpis.socios_activos }}</span></div>
+    <div class="kpi-meta">Suscripciones vigentes sobre fichas activas</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Asistencias hoy</div>
+    <div class="kpi-value" id="kpiAsistenciasHoy">{{ metrics.kpis.asistencias_hoy_permitidas }}</div>
+    <div class="kpi-meta" id="kpiRechazosHoy">Rechazos bloqueados hoy: {{ metrics.kpis.asistencias_hoy_denegadas }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Hora punta detectada</div>
+    <div class="kpi-value" id="kpiHoraPico" style="color:var(--info);">{{ metrics.kpis.hora_pico.etiqueta }}</div>
+    <div class="kpi-meta" id="kpiHoraPicoMeta">{{ metrics.kpis.hora_pico.cantidad }} ingresos permitidos en el rango</div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-title">
+      <span>Distribución de Horas Punta (06:00 – 22:00)</span>
+      <span class="badge badge-info">Solo accesos permitidos</span>
+    </div>
+    <canvas id="peakChart" class="chart-canvas"></canvas>
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <span>Ingresos por Método de Pago</span>
+      <span class="badge badge-muted">{{ metrics.rango.desde }} a {{ metrics.rango.hasta }}</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Método</th>
+            <th>Operaciones</th>
+            <th>Total (S/)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in metrics.ingresos_por_metodo %}
+          <tr>
+            <td>
+              {% if m.metodo_pago == 'YAPE' %}
+                <span class="badge badge-yape">YAPE</span>
+              {% elif m.metodo_pago == 'PLIN' %}
+                <span class="badge badge-plin">PLIN</span>
+              {% elif m.metodo_pago == 'TARJETA' %}
+                <span class="badge badge-info">TARJETA</span>
+              {% else %}
+                <span class="badge badge-success">EFECTIVO</span>
+              {% endif %}
+            </td>
+            <td class="mono">{{ m.cantidad }}</td>
+            <td class="mono"><strong>S/ {{ "%.2f"|format(m.total) }}</strong></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="3" style="color:var(--muted);">No hay pagos registrados en este rango.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>Alertas de Vencimiento (Próximos 7 días)</span>
+    <span class="badge badge-warning">{{ metrics.kpis.por_vencer }} por vencer</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>DNI</th>
+          <th>Socio</th>
+          <th>Plan</th>
+          <th>Vence el</th>
+          <th>Días restantes</th>
+          <th>Contacto</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in metrics.socios_por_vencer %}
+        <tr>
+          <td class="mono">{{ s.dni }}</td>
+          <td><strong>{{ s.nombres }} {{ s.apellidos }}</strong></td>
+          <td>{{ s.nombre_plan }}</td>
+          <td class="mono">{{ s.fecha_fin }}</td>
+          <td>
+            {% if s.dias_restantes == 0 %}
+              <span class="badge badge-danger">Vence HOY</span>
+            {% else %}
+              <span class="badge badge-warning">{{ s.dias_restantes }} día(s)</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if s.telefono %}
+              <a class="btn btn-outline btn-sm" target="_blank" rel="noopener"
+                 href="https://wa.me/51{{ s.telefono }}?text=Hola%20{{ s.nombres|urlencode }}%2C%20te%20recordamos%20que%20tu%20membres%C3%ADa%20{{ s.nombre_plan|urlencode }}%20vence%20el%20{{ s.fecha_fin }}.">
+                WhatsApp {{ s.telefono }}
+              </a>
+            {% else %}
+              <span style="color:var(--muted);">Sin teléfono</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" style="color:var(--muted);">Ningún socio activo vence en los próximos 7 días.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>Recuperación de Socios Vencidos (Últimos 15 días sin renovar)</span>
+    <span class="badge badge-danger">{{ metrics.kpis.vencidos_recientes }} por recuperar</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>DNI</th>
+          <th>Socio</th>
+          <th>Último Plan</th>
+          <th>Venció el</th>
+          <th>Atraso</th>
+          <th>Contacto</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for v in metrics.socios_vencidos_recientes %}
+        <tr>
+          <td class="mono">{{ v.dni }}</td>
+          <td><strong>{{ v.nombres }} {{ v.apellidos }}</strong></td>
+          <td>{{ v.nombre_plan }}</td>
+          <td class="mono">{{ v.fecha_fin }}</td>
+          <td><span class="badge badge-danger">Hace {{ v.dias_vencidos }} día(s)</span></td>
+          <td>
+            {% if v.telefono %}
+              <a class="btn btn-outline btn-sm" target="_blank" rel="noopener"
+                 href="https://wa.me/51{{ v.telefono }}?text=Hola%20{{ v.nombres|urlencode }}%2C%20en%20Imperium%20Fitness%20te%20extra%C3%B1amos.%20Tu%20membres%C3%ADa%20{{ v.nombre_plan|urlencode }}%20venci%C3%B3%20el%20{{ v.fecha_fin }}.%20%C2%BFRenovamos%20hoy%3F">
+                WhatsApp {{ v.telefono }}
+              </a>
+            {% else %}
+              <span style="color:var(--muted);">Sin teléfono</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" style="color:var(--muted);">No hay socios vencidos pendientes de renovación en los últimos 15 días.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let horasData = {{ metrics.horas_punta | tojson }};
+window.addEventListener("load", () => renderPeakHoursChart("peakChart", horasData));
+window.addEventListener("resize", () => renderPeakHoursChart("peakChart", horasData));
+
+async function refreshDashboardLive() {
+  try {
+    const desde = document.getElementById("fDesde").value;
+    const hasta = document.getElementById("fHasta").value;
+    const data = await apiJson(`/api/reportes/dashboard?desde=${encodeURIComponent(desde)}&hasta=${encodeURIComponent(hasta)}`);
+    const k = data.metrics.kpis;
+    document.getElementById("kpiIngresosRango").textContent = formatSoles(k.ingresos_rango);
+    document.getElementById("kpiIngresosMeta").textContent = `Hoy: ${formatSoles(k.ingresos_hoy)} · Mes: ${formatSoles(k.ingresos_mes)}`;
+    document.getElementById("kpiVigentes").innerHTML = `${k.suscripciones_vigentes} <span style="font-size:15px;color:var(--muted);">/ ${k.socios_activos}</span>`;
+    document.getElementById("kpiAsistenciasHoy").textContent = k.asistencias_hoy_permitidas;
+    document.getElementById("kpiRechazosHoy").textContent = `Rechazos bloqueados hoy: ${k.asistencias_hoy_denegadas}`;
+    document.getElementById("kpiHoraPico").textContent = k.hora_pico.etiqueta;
+    document.getElementById("kpiHoraPicoMeta").textContent = `${k.hora_pico.cantidad} ingresos permitidos en el rango`;
+
+    horasData = data.metrics.horas_punta;
+    renderPeakHoursChart("peakChart", horasData);
+  } catch (_) {
+    // Silencioso si ocurre error temporal de red
+  }
+}
+
+setInterval(refreshDashboardLive, 5000);
+</script>
+{% endblock %}
